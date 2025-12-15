@@ -1,0 +1,260 @@
+//@version=5
+strategy("obv idea",
+     overlay=true,
+     initial_capital=1000,
+     pyramiding=0,
+     calc_on_every_tick=true,
+     calc_on_order_fills=true,
+     process_orders_on_close=false,
+     default_qty_type=strategy.fixed,
+     default_qty_value=0,
+     max_labels_count=500,
+     max_lines_count=500)
+
+// ───────── Старт тайм
+startTimeOfUsingMyStrategy = input.time(timestamp("2022-12-01 00:00 +0000"), "Start Time")
+inDateRange                = time >= startTimeOfUsingMyStrategy
+
+// ───────── MACD / OBV
+src1        = close
+window_len  = 28
+v_len       = 14
+price_spread = ta.stdev(high - low, window_len)
+
+v        = ta.cum(math.sign(ta.change(src1)) * volume)
+smooth   = ta.sma(v, v_len)
+v_spread = ta.stdev(v - smooth, window_len)
+shadow   = (v - smooth) / v_spread * price_spread
+out      = shadow > 0 ? high + shadow : low + shadow
+
+len10  = input.int(1, title="OBV Length")
+obvema = ta.ema(out, len10)
+src    = obvema
+
+type    = input.string(defval="DEMA", title="MA Type", options=["TDEMA", "TTEMA", "TEMA", "DEMA", "EMA", "AVG", "THMA", "ZLEMA", "ZLDEMA", "ZLTEMA", "DZLEMA", "TZLEMA", "LLEMA", "NMA"])
+showma  = true
+len     = input.int(7, title="MA Length")
+showma1 = false
+len1    = 22
+showma2 = false
+len2    = 52
+
+// ───────── MA функції
+nma(srcN, length1, length2) =>
+    lambda = length1 / length2
+    alpha  = lambda * (length1 - 1) / (length1 - lambda)
+    ma1    = ta.ema(srcN, length1)
+    ma2    = ta.ema(ma1, length2)
+    (1 + alpha) * ma1 - alpha * ma2
+
+dema(srcD, lenD) =>
+    ma1 = ta.ema(srcD, lenD)
+    ma2 = ta.ema(ma1, lenD)
+    2 * ma1 - ma2
+
+tema(srcT, lenT) =>
+    ma1 = ta.ema(srcT, lenT)
+    ma2 = ta.ema(ma1, lenT)
+    ma3 = ta.ema(ma2, lenT)
+    3 * (ma1 - ma2) + ma3
+
+tdema(srcTD, lenTD) =>
+    ma1 = dema(srcTD, lenTD)
+    ma2 = dema(ma1, lenTD)
+    ma3 = dema(ma2, lenTD)
+    3 * (ma1 - ma2) + ma3
+
+ttema(srcTT, lenTT) =>
+    ma1 = tema(srcTT, lenTT)
+    ma2 = tema(ma1, lenTT)
+    ma3 = tema(ma2, lenTT)
+    3 * (ma1 - ma2) + ma3
+
+tnma(srcTN, lenTN) =>
+    ma1 = nma(srcTN, lenTN, 3)
+    ma2 = nma(ma1, lenTN, 3)
+    ma3 = nma(ma2, lenTN, 3)
+    3 * (ma1 - ma2) + ma3
+
+hma(srcH, lenH) =>
+    ta.wma(2 * ta.wma(srcH, lenH / 2) - ta.wma(srcH, lenH), math.round(math.sqrt(lenH)))
+
+thma(srcTH, lenTH) =>
+    ma1 = hma(srcTH, lenTH)
+    ma2 = hma(ma1, lenTH)
+    ma3 = hma(ma2, lenTH)
+    3 * (ma1 - ma2) + ma3
+
+zlema(srcZ, lenZ) =>
+    lag   = math.round((lenZ - 1) / 2)
+    zlsrc = srcZ + (srcZ - srcZ[lag])
+    ta.ema(zlsrc, lenZ)
+
+zldema(srcZ, lenZ) =>
+    lag   = math.round((lenZ - 1) / 2)
+    zlsrc = srcZ + (srcZ - srcZ[lag])
+    dema(zlsrc, lenZ)
+
+zltema(srcZ, lenZ) =>
+    lag   = math.round((lenZ - 1) / 2)
+    zlsrc = srcZ + (srcZ - srcZ[lag])
+    tema(zlsrc, lenZ)
+
+dzlema(srcZ, lenZ) =>
+    ma1 = zlema(srcZ, lenZ)
+    ma2 = zlema(ma1, lenZ)
+    2 * ma1 - ma2
+
+tzlema(srcZ, lenZ) =>
+    ma1 = zlema(srcZ, lenZ)
+    ma2 = zlema(ma1, lenZ)
+    ma3 = zlema(ma2, lenZ)
+    3 * (ma1 - ma2) + ma3
+
+llema(srcLL, lenLL) =>
+    srcnew = 0.25 * srcLL + 0.5 * srcLL[1] + 0.25 * srcLL[2]
+    ta.ema(srcnew, lenLL)
+
+lltema(srcLLT, lenLLT) =>
+    srcnew = 0.25 * srcLLT + 0.5 * srcLLT[1] + 0.25 * srcLLT[2]
+    tema(srcnew, lenLLT)
+
+myma(srcM, lenM) =>
+    type == "EMA"   ? ta.ema(srcM, lenM)  :
+     type == "DEMA" ? dema(srcM, lenM)    :
+     type == "TEMA" ? tema(srcM, lenM)    :
+     type == "TDEMA" ? tdema(srcM, lenM)  :
+     type == "TTEMA" ? ttema(srcM, lenM)  :
+     type == "THMA" ? thma(srcM, lenM)    :
+     type == "ZLEMA" ? zlema(srcM, lenM)  :
+     type == "ZLDEMA" ? zldema(srcM, lenM) :
+     type == "ZLTEMA" ? zltema(srcM, lenM) :
+     type == "DZLEMA" ? dzlema(srcM, lenM) :
+     type == "TZLEMA" ? tzlema(srcM, lenM) :
+     type == "LLEMA" ? llema(srcM, lenM)  :
+     type == "NMA"  ? nma(srcM, lenM, len1) :
+     na
+
+ma = showma ? myma(src, len) : na
+
+// ───────── MACD від цієї MA
+slow_length = input.int(26, title="MACD Slow Length")
+src12       = close
+slow_ma     = ta.ema(src12, slow_length)
+macd        = ma - slow_ma
+
+// ───────── Стан oc
+src5   = macd
+len5   = input.int(2)
+offset = 0
+
+calcSlope(srcS, lenS) =>
+    sumX   = 0.0
+    sumY   = 0.0
+    sumXSq = 0.0
+    sumXY  = 0.0
+    for i = 1 to lenS
+        val = srcS[lenS - i]
+        per = i + 1.0
+        sumX  += per
+        sumY  += val
+        sumXSq += per * per
+        sumXY  += val * per
+    slope     = (lenS * sumXY - sumX * sumY) / (lenS * sumXSq - sumX * sumX)
+    average   = sumY / lenS
+    intercept = average - slope * sumX / lenS + slope
+    [slope, average, intercept]
+
+[s, a5, i_] = calcSlope(src5, len5)
+tt1   = i_ + s * (len5 - offset)
+p     = 1.0
+src15 = tt1
+b5    = 0.0
+dev5  = 0.0
+oc    = 0
+n5    = ta.cum(1) - 1
+a15   = ta.cum(math.abs(src15 - nz(b5[1], src15))) / n5 * p
+b5   := src15 > nz(b5[1], src15) + a15 ? src15 : src15 < nz(b5[1], src15) - a15 ? src15 : nz(b5[1], src15)
+dev5 := ta.change(b5) ? a15 : nz(dev5[1], a15)
+oc   := ta.change(b5) > 0 ? 1 : ta.change(b5) < 0 ? -1 : nz(oc[1])
+
+// ───────── Сигнали
+bool down = ta.change(oc) < 0
+bool up   = ta.change(oc) > 0
+
+// ───────── Вигляд свічок і лейблів
+color candleColorInput    = input.color(#ffbe0a, "Candle color")
+color labelBgColorInput   = input.color(color.new(#00897B, 0), "Label background color")
+color labelTextColorInput = input.color(color.white,           "Label text color")
+string labelSizeInput     = input.string("small", "Label size", options=["tiny", "small", "normal", "large", "huge"])
+
+// розмір лейблів
+f_label_size() =>
+    labelSizeInput == "tiny"   ? size.tiny  : labelSizeInput == "small"  ? size.small :  labelSizeInput == "large"  ? size.large : labelSizeInput == "huge"   ? size.huge  : size.normal
+
+// ───────── Плече (впливає і на тестер, і на PnL у лейблі)
+float leverageX = input.float(2.0, "Leverage ×", minval=0.1, step=1)
+
+// розмір позиції з урахуванням плеча (як у printer)
+f_qty() =>
+    eq  = nz(strategy.equity, strategy.initial_capital)
+    c   = nz(close, 0.0)
+    q   = c > 0 ? (eq * leverageX) / c : 0.0
+    math.max(q, 0.00000001)
+
+// ───────── Стоп-лосс
+bool  useStopLoss  = input.bool(true,  "Use Stop Loss?")
+float stopLossPerc = input.float(3.5, "Stop Loss (%)", minval=0.1, step=0.1)
+
+// ───────── Стейт позиції
+bool inPosBefore = strategy.position_size > 0
+
+// умови входу/виходу
+bool longSignal  = up   and inDateRange
+bool closeSignal = down and inPosBefore
+
+// ───────── Вхід
+if longSignal and not inPosBefore
+    strategy.entry("Long", strategy.long, qty=f_qty())
+    label.new(bar_index, low, "buy", style=label.style_label_up, color=labelBgColorInput, textcolor=labelTextColorInput, size=f_label_size())
+
+// ───────── Стоп-ордер
+if useStopLoss and strategy.position_size > 0
+    float stopPrice = strategy.position_avg_price * (1.0 - stopLossPerc / 100.0)
+    strategy.exit("Long SL", from_entry="Long", stop=stopPrice)
+
+// ───────── Вихід по сигналу
+if closeSignal and strategy.position_size > 0
+    strategy.close("Long")
+
+// ───────── Свічки
+barcolor(inPosBefore ? candleColorInput : na)
+plotcandle(open, high, low, close,
+     color       = inPosBefore ? candleColorInput : na,
+     wickcolor   = inPosBefore ? candleColorInput : na,
+     bordercolor = inPosBefore ? candleColorInput : na)
+
+// ───────── SELL / SL лейбли
+var int prevClosedCount = 0
+int curClosedCount      = strategy.closedtrades
+bool newTradeClosed     = curClosedCount > prevClosedCount
+
+if newTradeClosed
+    int   lastIndex          = curClosedCount - 1
+    int   exitBarIndexClosed = strategy.closedtrades.exit_bar_index(lastIndex)
+    float entryPriceClosed   = strategy.closedtrades.entry_price(lastIndex)
+    float exitPriceClosed    = strategy.closedtrades.exit_price(lastIndex)
+    float priceChangePct     = (exitPriceClosed - entryPriceClosed) / entryPriceClosed * 100.0
+
+    // теоретичний рівень стопа
+    float theoreticalStop = entryPriceClosed * (1.0 - stopLossPerc / 100.0)
+    bool isStopExit       = useStopLoss and exitPriceClosed <= theoreticalStop * 1.0001
+
+    // PnL з урахуванням плеча
+    float pnlForLabel = priceChangePct * leverageX
+    string prefix     = isStopExit ? "sl | " : "sell | "
+    string txt        = prefix + str.tostring(pnlForLabel, format.percent)
+
+    label.new(exitBarIndexClosed, exitPriceClosed, txt, style=label.style_label_down, color=labelBgColorInput, textcolor=labelTextColorInput, size=f_label_size())
+
+prevClosedCount := curClosedCount
